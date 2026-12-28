@@ -184,6 +184,65 @@ class TestTreeBasedPipelines:
                 atol=1e-4,
             )
 
+    @pytest.mark.parametrize("unbalanced", [False, True])
+    def test_gradient_boosting_classifier_init_zero_multiclass(
+        self, iris_data, db_connection, separate_trees, unbalanced
+    ):
+        """Test multiclass GradientBoostingClassifier(init='zero') with single base_value."""
+        df, feature_names = iris_data
+        conn, dialect = db_connection
+
+        if unbalanced:
+            # Keep uneven class counts across all 3 classes
+            df = pd.concat(
+                [
+                    df[df["target"] == 0].iloc[:45],
+                    df[df["target"] == 1].iloc[:25],
+                    df[df["target"] == 2].iloc[:15],
+                ],
+                ignore_index=True,
+            )
+
+        sklearn_pipeline = Pipeline(
+            [
+                (
+                    "classifier",
+                    GradientBoostingClassifier(
+                        n_estimators=10, max_depth=3, init="zero", random_state=42
+                    ),
+                )
+            ]
+        )
+
+        X = df[feature_names]
+        y = df["target"]
+        sklearn_pipeline.fit(X, y)
+        sklearn_class = sklearn_pipeline.predict(X)
+
+        features = {fname: types.FloatColumnType() for fname in feature_names}
+        parsed_pipeline = orbital.parse_pipeline(sklearn_pipeline, features=features)
+
+        sql = orbital.export_sql(
+            "data", parsed_pipeline, dialect=dialect, separate_trees=separate_trees
+        )
+        sql_results = execute_sql(sql, conn, dialect, df)
+
+        np.testing.assert_allclose(
+            sql_results["output_label"].to_numpy(), sklearn_class
+        )
+
+        sklearn_proba = sklearn_pipeline.predict_proba(X)
+        sklearn_proba_df = pd.DataFrame(
+            sklearn_proba, columns=sklearn_pipeline.classes_, index=df.index
+        )
+        for class_label in sklearn_pipeline.classes_:
+            np.testing.assert_allclose(
+                sql_results[f"output_probability.{class_label}"].to_numpy(),
+                sklearn_proba_df[class_label].values.flatten(),
+                rtol=1e-4,
+                atol=1e-4,
+            )
+
     def test_gradient_boosting_regressor(
         self, iris_data, db_connection, separate_trees
     ):

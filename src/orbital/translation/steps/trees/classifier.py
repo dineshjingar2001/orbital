@@ -141,6 +141,15 @@ class TreeEnsembleClassifierTranslator(Translator):
         if not base_values:
             # If no base values are provided, we assume all classes start with 0.0 votes.
             base_values = [0.0] * len(classlabels)
+        elif len(base_values) == 1:
+            # Some converters (e.g. skl2onnx for GradientBoostingClassifier(init="zero")
+            # with 3+ classes) emit a single base value shared across all classes.
+            base_values = list(base_values) * len(classlabels)
+        elif len(base_values) < len(classlabels):
+            raise ValueError(
+                f"TreeEnsembleClassifier: expected {len(classlabels)} base_values "
+                f"(or 1), got {len(base_values)}"
+            )
 
         # Aggregate votes from all trees.
         total_votes: dict[ClassLabel, ibis.Expr] = {}
